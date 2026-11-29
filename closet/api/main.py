@@ -1,6 +1,4 @@
 import base64
-import threading
-from pathlib import PurePosixPath
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
@@ -10,7 +8,7 @@ from pydantic import BaseModel, Field
 from api.auth import get_user_id_from_request
 from api.closet_store import closet_item_payload, fetch_closet_rows, save_closet_item, update_metadata, user_brands
 from api.config import ALLOWED_ORIGINS
-from api.cutout import cut_out_on_white, warm_up
+from api.cutout import cut_out_item
 from api.email_import import router as email_router
 from api.taxonomy import DETAIL_KEYS, ItemDetails, clean_item_details, taxonomy_payload
 from api.item_style import describe_item, describe_missing, suggest_details
@@ -32,12 +30,6 @@ app.add_middleware(
 )
 
 app.include_router(email_router)
-
-
-@app.on_event("startup")
-def load_cutout_model() -> None:
-    # In the background, so the API is up straight away even while the model first downloads.
-    threading.Thread(target=warm_up, daemon=True).start()
 
 
 class UploadPayload(BaseModel):
@@ -143,35 +135,26 @@ def upload_image(request: Request, payload: UploadPayload, background_tasks: Bac
     )
 
     image_bytes = decode_image_data(payload.image_data)
-    image_path, content_type = payload.filename, payload.content_type
-
-    # Keep just the item, on white. If that fails or finds nothing, the photo is saved as it was.
-    try:
-        cutout = cut_out_on_white(image_bytes)
-    except Exception as exc:
-        print(f"[cutout] background removal failed for {image_path}: {exc}")
-        cutout = None
-    if cutout is not None:
-        image_bytes, content_type = cutout, "image/jpeg"
-        image_path = str(PurePosixPath(image_path).with_suffix(".jpg"))
 
     saved = save_closet_item(
         user_id=user_id,
         name=payload.name,
-        image_path=image_path,
+        image_path=payload.filename,
         image_bytes=image_bytes,
-        content_type=content_type,
+        content_type=payload.content_type,
         source="manual",
         metadata=details,
     )
-    # Runs after the response is sent, so describing the photo doesn't slow the upload down.
+    # Run after the response is sent, so neither slows the upload down. The cutout (the item alone on
+    # white) can take up to a minute; until then the item shows the original photo.
     background_tasks.add_task(
-        describe_item, user_id, saved["closet"]["id"], payload.name, image_path, image_bytes
+        describe_item, user_id, saved["closet"]["id"], payload.name, payload.filename, image_bytes
     )
+    background_tasks.add_task(cut_out_item, user_id, saved["closet"]["id"], payload.filename, image_bytes)
 
     return {
         "status": "ok",
-        "path": image_path,
+        "path": payload.filename,
         "name": payload.name,
         "closet": saved["closet"],
         "storage_response": saved["storage_response"],

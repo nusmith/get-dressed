@@ -34,6 +34,8 @@ STYLE_MODEL = _env("STYLE_MODEL", default="gpt-4o")
 OUTFIT_MODEL = _env("OUTFIT_MODEL", default="gpt-4o")
 # Reading receipt emails, which is mostly copying text out.
 RECEIPT_MODEL = _env("RECEIPT_MODEL", default="gpt-4o-mini")
+# Redrawing uploaded photos as just the item on white (see cutout.py). "flare" is the fast tier.
+CUTOUT_MODEL = _env("CUTOUT_MODEL", default="gpt-image-2.6-flare")
 
 GOOGLE_CLIENT_ID = _env("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = _env("GOOGLE_CLIENT_SECRET")
