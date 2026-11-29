@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from api.auth import get_user_id_from_request
 from api.closet_store import closet_item_payload, fetch_closet_rows, save_closet_item, update_metadata, user_brands
 from api.config import ALLOWED_ORIGINS
+from api.cutout import cut_out_item
 from api.email_import import router as email_router
 from api.taxonomy import DETAIL_KEYS, ItemDetails, clean_item_details, taxonomy_payload
 from api.item_style import describe_item, describe_missing, suggest_details
@@ -144,10 +145,12 @@ def upload_image(request: Request, payload: UploadPayload, background_tasks: Bac
         source="manual",
         metadata=details,
     )
-    # Runs after the response is sent, so describing the photo doesn't slow the upload down.
+    # Run after the response is sent, so neither slows the upload down. The cutout (the item alone on
+    # white) can take up to a minute; until then the item shows the original photo.
     background_tasks.add_task(
         describe_item, user_id, saved["closet"]["id"], payload.name, payload.filename, image_bytes
     )
+    background_tasks.add_task(cut_out_item, user_id, saved["closet"]["id"], payload.filename, image_bytes)
 
     return {
         "status": "ok",
